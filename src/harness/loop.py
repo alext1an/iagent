@@ -1,5 +1,5 @@
 import json
-from harness.dispatch import Tool,dispatch
+from harness.dispatch import dispatch
 
 def run_agent(
     model,
@@ -51,7 +51,7 @@ def run_agent(
 
         counts: dict[tuple[str, str], int] = {}
         for call in calls:
-            key = (call["name"], json.dumps(call["arguments"], sort_keys=True))
+            key = (call.get("name"), json.dumps(call.get("arguments"), sort_keys=True))
             counts[key] = counts.get(key, 0) + 1
         for key in list(streaks):
             if key not in counts:

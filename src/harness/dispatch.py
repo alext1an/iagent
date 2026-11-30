@@ -1,7 +1,6 @@
 import json
-import time
 import concurrent
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutTimeout
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -63,7 +62,7 @@ def dispatch(
     """
 
     results: list[dict | None] = [None] * len(calls)
-    pending: list[dict] = []
+    pending: list[tuple] = []
     for i, call in enumerate(calls):
         name = call.get("name")
         arguments = call.get("arguments")
