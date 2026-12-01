@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 class Doc:
     id: str
     text: str
-    metadata: dict = field(default_factory=dict)
+    meta: dict = field(default_factory=dict)
 
 def tokenize(text: str) -> list[str]:
     return re.findall(r'[a-z0-9]+', text.lower())
@@ -60,4 +60,4 @@ class BM25Index:
                                                       (1 - b + b * dl / avgdl))
             if scores[doc_id] <= 0:
                 scores.pop(doc_id, None)
-        return sorted(scores.items(), key=lambda x: x[1], reverse=True)[:k]
+        return sorted(scores.items(), key=lambda x: (-x[1], x[0]))[:k]
