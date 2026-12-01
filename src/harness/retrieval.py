@@ -25,15 +25,20 @@ class BM25Index:
         self.df: Counter = Counter()
         self.length: dict[str, int] = {}
 
-    def add(self, doc_id: str, text: str) -> None:
-        if doc_id in self.tf:
-            raise ValueError(f"Document {doc_id} already exists")
-        tokens = tokenize(text)
-        self.avgdl = (self.avgdl * len(self.tf) +
-                      len(tokens)) / (len(self.tf) + 1)
-        self.tf[doc_id] = Counter(tokens)
-        self.df.update(set(tokens))
-        self.length[doc_id] = len(tokens)
+    def add_many(self, docs: list[Doc]) -> None:
+        for doc in docs:
+            doc_id = doc.id
+            text = doc.text
+            if doc_id in self.tf:
+                raise ValueError(f"Document {doc_id} already exists")
+            tokens = tokenize(text)
+            self.tf[doc_id] = Counter(tokens)
+            self.df.update(set(tokens))
+            self.length[doc_id] = len(tokens)
+        if self.length:
+            self.avgdl = sum(self.length.values()) / len(self.length)
+        else:
+            self.avgdl = 0
 
     def idf(self, term: str) -> float:
         N = len(self.tf)
@@ -61,3 +66,72 @@ class BM25Index:
             if scores[doc_id] <= 0:
                 scores.pop(doc_id, None)
         return sorted(scores.items(), key=lambda x: (-x[1], x[0]))[:k]
+
+
+class DenseIndex:
+
+    def __init__(self, embedder):
+        self.embedder = embedder
+        self.ids: list[str] = []
+        self.vecs: list[list[float]] = []
+
+    def add_many(self, docs: list[Doc]) -> None:
+        if not docs:
+            return
+        self.ids.extend(doc.id for doc in docs)
+        self.vecs.extend(self.embedder.embed_doc([doc.text for doc in docs]))
+
+    def search(self, query: str, k: int = 10) -> list[tuple[str, float]]:
+        query_vec = self.embedder.embed_query([query])[0]
+        scores = {
+            doc_id: dot(query_vec, vec)
+            for doc_id, vec in zip(self.ids, self.vecs)
+        }
+        return sorted(scores.items(), key=lambda x: (-x[1], x[0]))[:k]
+
+
+def dot(a: list[float], b: list[float]) -> float:
+    return sum(x * y for x, y in zip(a, b))
+
+
+def rrf(ranking: list[list[str]],
+        k: int = 60,
+        weights: list[float] | None = None) -> list[tuple[str, float]]:
+    if weights is None:
+        weights = [1.0] * len(ranking)
+    if len(weights) != len(ranking):
+        raise ValueError("Weight and ranking must have the same length")
+    scores = defaultdict(float)
+    for doc_ids, w in zip(ranking, weights):
+        for i, doc_id in enumerate(doc_ids, start=1):
+            scores[doc_id] += w / (k + i)
+    return sorted(scores.items(), key=lambda x: (-x[1], x[0]))[:k]
+
+
+class HybridRetriever:
+    MODES = ('bm25', 'dense', 'hybrid')
+
+    def __init__(self, docs: list[Doc], embedder, candidates: int = 20):
+        self.by_id = {d.id: d for d in docs}
+        if len(self.by_id) != len(docs):
+            raise ValueError("Duplicate document IDs")
+        self.candidates = candidates
+        self.bm25 = BM25Index()
+        self.bm25.add_many(docs)
+        self.dense = DenseIndex(embedder)
+        self.dense.add_many(docs)
+
+    def search(self, query: str, mode: str = 'hybrid', k: int = 10) -> list[Doc]:
+        if mode not in self.MODES:
+            raise ValueError(f"Invalid mode: {mode}")
+        if mode == 'bm25':
+            ids = [i for i, _ in self.bm25.search(query, k)]
+        elif mode == 'dense':
+            ids = [i for i, _ in self.dense.search(query, k)]
+        else:
+            lists = [
+                [i for i, _ in self.bm25.search(query, k)],
+                [i for i, _ in self.dense.search(query, k)],
+            ]
+            ids = [i for i, _ in rrf(lists)][:k]
+        return [self.by_id[i] for i in ids]
