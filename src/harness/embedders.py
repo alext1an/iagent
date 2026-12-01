@@ -49,5 +49,5 @@ class FastEmbedder:
         return [self._to_list(text) for text in fn(texts)]
 
     def embed_query(self, texts: list[str]) -> list[list[float]]:
-        fn = getattr(self.model,"query_embed",None) or self.model.embed
-        return self._to_list(next(iter(fn(texts))))
+        fn = getattr(self.model, "query_embed", None) or self.model.embed
+        return [self._to_list(vec) for vec in fn(texts)]

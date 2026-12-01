@@ -1,3 +1,5 @@
+import importlib.util
+
 import pytest
 
 from harness.embedders import HashEmbedder
@@ -54,3 +56,20 @@ def test_hybrid_modes_share_index():
         assert r.search("iter_rows", k=1, mode=mode)[0].id == "rows"
     with pytest.raises(ValueError):
         r.search("x", mode="nope")
+
+
+# ---------- Real models ----------
+@pytest.mark.skipif(
+    importlib.util.find_spec("fastembed") is None, reason="fastembed not installed"
+)
+def test_fastembed_is_semantic():
+    from harness.embedders import FastEmbedder
+
+    e = FastEmbedder()
+    q = e.embed_query(["cancel an upload"])[0]
+    a, b = e.embed_doc(
+        ["abort a multipart transfer", "quarterly revenue report"]
+    )
+    cos = lambda x, y: sum(i * j for i, j in zip(x, y))
+    assert len(q) == 384 and abs(cos(q, q) - 1) < 1e-5
+    assert cos(q, a) > cos(q, b)
