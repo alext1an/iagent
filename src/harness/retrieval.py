@@ -105,7 +105,8 @@ def rrf(ranking: list[list[str]],
     for doc_ids, w in zip(ranking, weights):
         for i, doc_id in enumerate(doc_ids, start=1):
             scores[doc_id] += w / (k + i)
-    return sorted(scores.items(), key=lambda x: (-x[1], x[0]))[:k]
+    # k is the RRF smoothing constant, not a top-k cutoff: return every fused id.
+    return sorted(scores.items(), key=lambda x: (-x[1], x[0]))
 
 
 class HybridRetriever:
@@ -121,7 +122,7 @@ class HybridRetriever:
         self.dense = DenseIndex(embedder)
         self.dense.add_many(docs)
 
-    def search(self, query: str, mode: str = 'hybrid', k: int = 10) -> list[Doc]:
+    def search(self, query: str, *, k: int = 5, mode: str = 'hybrid') -> list[Doc]:
         if mode not in self.MODES:
             raise ValueError(f"Invalid mode: {mode}")
         if mode == 'bm25':
@@ -130,8 +131,8 @@ class HybridRetriever:
             ids = [i for i, _ in self.dense.search(query, k)]
         else:
             lists = [
-                [i for i, _ in self.bm25.search(query, k)],
-                [i for i, _ in self.dense.search(query, k)],
+                [i for i, _ in self.bm25.search(query, self.candidates)],
+                [i for i, _ in self.dense.search(query, self.candidates)],
             ]
             ids = [i for i, _ in rrf(lists)][:k]
         return [self.by_id[i] for i in ids]

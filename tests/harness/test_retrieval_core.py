@@ -73,3 +73,34 @@ def test_fastembed_is_semantic():
     cos = lambda x, y: sum(i * j for i, j in zip(x, y))
     assert len(q) == 384 and abs(cos(q, q) - 1) < 1e-5
     assert cos(q, a) > cos(q, b)
+
+
+# ---------- regression: RRF constant is not a top-k cutoff ----------
+def test_rrf_returns_all_ids_beyond_k_constant():
+    ranking = [[f"d{i:03d}" for i in range(100)]]
+    assert len(rrf(ranking)) == 100
+
+
+# ---------- regression: hybrid fuses `candidates` per list, not `k` ----------
+class _RankedEmbedder:
+    """Test double: query vector is [1, 0]; each doc's dense score is fixed by its text."""
+
+    def __init__(self, scores: dict[str, float]):
+        self.scores = scores
+        self.name = "ranked-stub"
+
+    def embed_doc(self, texts):
+        return [[self.scores[t], (1 - self.scores[t] ** 2) ** 0.5] for t in texts]
+
+    def embed_query(self, texts):
+        return [[1.0, 0.0] for _ in texts]
+
+
+def test_hybrid_uses_candidates_not_k():
+    # Nine fillers beat the target on dense; only the target matches the query in BM25.
+    docs = [Doc(f"a{i}", f"filler text {i}") for i in range(9)] + [Doc("zz", "invoice 2041")]
+    dense = {d.text: 0.9 - 0.05 * i for i, d in enumerate(docs[:9])}
+    dense["invoice 2041"] = 0.1                                  # dense rank 10
+    r = HybridRetriever(docs, _RankedEmbedder(dense), candidates=20)
+    assert r.search("invoice 2041", k=1, mode="hybrid")[0].id == "zz"
+    # With only k=1 fetched per list, a0 (dense #1) and zz (bm25 #1) would tie and a0 would win by id.
